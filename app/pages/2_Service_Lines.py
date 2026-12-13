@@ -82,10 +82,11 @@ severity = severity.assign(
     low=1 - severity["high_severity_share"],
     high=severity["high_severity_share"],
 ).set_index("drg_label")[["low", "high"]]
+severity.columns = ["Not high (0-2)", "High (3-4)"]
 st.plotly_chart(
     charts.horizontal_stacked_share(
         severity,
-        colors={"low": "#C6DCD8", "high": "#0F6E63"},
+        colors={"Not high (0-2)": "#C6DCD8", "High (3-4)": "#0F6E63"},
     ),
     width="stretch",
     key="drg_severity_mix",

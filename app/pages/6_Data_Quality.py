@@ -92,7 +92,15 @@ if report_path.exists():
             for year, meta in sorted(report["years"].items())
         ]
     )
-    st.dataframe(drift, hide_index=True, width="stretch")
+    st.dataframe(
+        drift,
+        hide_index=True,
+        width="stretch",
+        column_config={
+            "Year": st.column_config.NumberColumn("Year", format="%d"),
+            "Rows": st.column_config.NumberColumn("Rows", format="%,.0f"),
+        },
+    )
     st.caption(
         "CCS (through 2017) and CCSR (2018 onward) families are kept separate "
         "and never forced into one longitudinal mapping; APR-DRG is the "
@@ -133,4 +141,8 @@ else:
 st.markdown("#### Known limitations")
 limitations_path = ROOT / "docs" / "limitations.md"
 if limitations_path.exists():
-    st.markdown(limitations_path.read_text(encoding="utf-8"))
+    # The doc's own "# Limitations and caveats" title would repeat this section heading.
+    limitations = limitations_path.read_text(encoding="utf-8").splitlines()
+    if limitations and limitations[0].startswith("# "):
+        limitations = limitations[1:]
+    st.markdown("\n".join(limitations))

@@ -1,23 +1,60 @@
 # NY SPARCS Healthcare Operations BI
 
-An in-house healthcare operations BI system built on New York State's public
-SPARCS inpatient discharge data: Python, DuckDB, SQL transformations, Parquet
-marts, and a Streamlit front end. Version-controlled analytics a hospital
-system owns end to end, instead of a per-seat BI tool dependency.
+**Where do cost and throughput concentrate across New York hospitals, and which
+facilities stand out once case mix is accounted for?**
 
-## Business problem
+An end-to-end healthcare analytics product built on New York State's public
+SPARCS inpatient discharge data (2009-2024, about 2.2 million discharges a
+year): a Python ingest that survives 16 years of schema drift, a tested dbt
+transformation layer that runs on DuckDB locally and BigQuery in the cloud, a
+governed metric layer, and a six-page Streamlit app for a hospital finance and
+operations committee.
 
-New York hospital systems operate on thin margins driven by payer mix, case
-complexity, and length of stay. A regional system's finance and operations
-committee needs one view of where cost and throughput concentrate by facility,
-service line, and payer, and which facilities show potential operational
-outlier signals after accounting for case complexity.
+![Python 3.11 | 3.12](https://img.shields.io/badge/python-3.11%20%7C%203.12-0F6E63)
+![dbt-core 1.12](https://img.shields.io/badge/dbt--core-1.12-0F6E63)
+![DuckDB](https://img.shields.io/badge/DuckDB-1.5-0F6E63)
+![BigQuery target](https://img.shields.io/badge/BigQuery-target-0F6E63)
+![Streamlit](https://img.shields.io/badge/Streamlit-1.63-0F6E63)
+![License: MIT](https://img.shields.io/badge/license-MIT-0F6E63)
 
-**Business question.** Where are cost and throughput concentrated by facility,
-service line, and payer, and which facilities have potential operational
-outlier signals after accounting for case complexity?
+![Executive Summary page](docs/screenshots/hero.png)
 
-The application answers it in six pages:
+## At a glance
+
+| | |
+|---|---|
+| **Data** | 16 annual public-use files, 37.6M discharge records, CCS and CCSR coding eras |
+| **Transformation** | dbt project: 1 source, 3 seeds, staging, intermediate, 9 marts, 4 dimensions, 3 semantic models |
+| **Quality gates** | 75 dbt data tests, 100 pytest tests, ruff lint and format, all in CI on every push |
+| **Metrics** | 8 governed KPIs in dbt Semantic Layer YAML, each with an owner and a business question |
+| **Analytics** | Case-mix adjusted facility cost index; XmR statistical process control |
+| **Portability** | One dbt project, two warehouses: DuckDB (`dev`) and BigQuery (`bq`) |
+| **Parity** | dbt marts match the legacy SQL marts exactly: 8 of 8 on 300,000 synthetic rows |
+
+## What this project demonstrates
+
+- **Analytics engineering.** A layered dbt project (sources, staging,
+  intermediate, marts) with `ref()`/`source()` lineage, seeds for business
+  mappings, generic, `dbt_utils` and singular tests, and a lineage graph from
+  `dbt docs`.
+- **Metric governance.** KPIs are defined once in the dbt Semantic Layer,
+  validated with MetricFlow, and documented with the decision each one
+  supports. The write-up below explains which KPIs were left out and why.
+- **Cross-warehouse SQL.** Dispatching macros handle the DuckDB and BigQuery
+  differences (safe casts, window medians, reserved words, float partition
+  keys) so one codebase builds on both.
+- **Safe migration.** The legacy SQL stays as a parity oracle. A pytest suite
+  compares row counts, columns and totals mart by mart, so the migration can
+  be proven, not just asserted.
+- **Healthcare domain judgment.** Estimated cost is never read as revenue,
+  charges are never read as payment, small cells are suppressed, redacted
+  records are kept out of facility comparisons, and control-chart signals are
+  framed as prompts for investigation, not findings.
+- **Product polish.** A consistent design system (Inter type, a palette
+  checked for color-vision deficiency, KPI and chart cards) and honest charts:
+  dotted lines bridge years that are missing from the data.
+
+## The app
 
 | Page | Business question |
 |---|---|
@@ -28,15 +65,36 @@ The application answers it in six pages:
 | Process Control | Which annual metrics show signals for investigation rather than routine variation? |
 | Data Quality | What is in the data, what is missing, and what should not be compared across years? |
 
-## Screenshots
-
 | | |
 |---|---|
-| ![Executive Summary](docs/screenshots/executive_summary.png) | ![Process Control](docs/screenshots/process_control.png) |
-| ![Facility Benchmarks](docs/screenshots/facility_benchmarks.png) | ![Payer Exposure](docs/screenshots/payer_exposure.png) |
+| ![Executive Summary](docs/screenshots/executive_summary.png) | ![Service Lines](docs/screenshots/service_lines.png) |
+| ![Payer Exposure](docs/screenshots/payer_exposure.png) | ![Facility Benchmarks](docs/screenshots/facility_benchmarks.png) |
+| ![Process Control](docs/screenshots/process_control.png) | ![Data Quality](docs/screenshots/data_quality.png) |
 
-Captured from a full 2009-2024 build. A clone without local marts renders
-the same views from the committed demo marts (50k-row samples).
+Screenshots show the hosted demo build: the committed demo marts, built from
+50,000-record samples of 2009, 2011 and 2024. With only three sample years,
+control limits are not computed and trend lines bridge the missing years.
+A full 2009-2024 build fills every year.
+
+### Quick start
+
+```bash
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+streamlit run app/Home.py                           # runs on the committed demo marts
+```
+
+Full instructions are in [Running locally](#running-locally).
+
+## Business problem
+
+New York hospital systems operate on thin margins driven by payer mix, case
+complexity, and length of stay. A regional system's finance and operations
+committee needs one view of where cost and throughput concentrate by facility,
+service line, and payer, and which facilities show potential operational
+outlier signals after accounting for case complexity. This project is that
+view, built as version-controlled analytics the system owns end to end
+instead of a per-seat BI tool dependency.
 
 ## Data source
 
@@ -316,6 +374,24 @@ that associated metadata is missing; it does not borrow another build's metadata
 Hosting full extracts and marts requires separate resource sizing; this
 sample deployment does not require those downloads.
 
+## Design decisions
+
+| Decision | Why |
+|---|---|
+| Keep ingest in Python, transform in dbt | Header aliasing across 16 years of schema drift is procedural; everything after the raw table is set-based SQL with tests |
+| DuckDB locally, Parquet marts for the app | Zero-infrastructure dev loop; the app reads small columnar files and never touches the warehouse |
+| BigQuery as a second dbt target | Shows the same models run in a cloud warehouse; sandbox-friendly (no DML, query cap in the profile) |
+| XmR limits in Python, not SQL | dbt builds the series; stateful run rules read and test better in Python |
+| Legacy SQL kept as a test oracle | Proves the migration mart by mart; delete it once parity has held on full data |
+| Demo marts committed | The hosted app works with no downloads or secrets; every page labels sample data |
+
+## Roadmap
+
+- Retire `sql/` after parity holds on a full 2009-2024 build.
+- Serve KPIs to the app through the dbt Semantic Layer instead of mart columns.
+- Incremental models per discharge year, so a new annual release rebuilds one partition.
+- Add source freshness and row-count anomaly checks on new annual releases.
+
 ## Testing and CI
 
 ```bash
@@ -325,7 +401,7 @@ pytest -q
 ```
 
 CI runs the same gates on every push and pull request.
-`.github/workflows/dbt.yml` also runs `dbt build --target dev` on the
+`.github/workflows/ci.yml` also runs `dbt build --target dev` on the
 fixture sample (`scripts/load_fixture_sample.py`); BigQuery stays out of CI,
 so CI needs no Google credentials. Tests cover ingest
 header normalization across the real schema variants, mart reconciliation,

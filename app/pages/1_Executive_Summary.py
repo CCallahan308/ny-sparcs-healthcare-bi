@@ -140,6 +140,7 @@ for index, (title, series, prefix) in enumerate(chart_specs):
         )
 st.caption(
     "Annual grain only; the de-identified source strips month and day. "
+    "Dotted segments bridge years that are not in the data. "
     "Series cover the selected scope and years."
 )
 

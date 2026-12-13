@@ -1,34 +1,61 @@
+# CI: ruff + pytest, and dbt build on the committed sample fixtures, every push and pull request.
+# DuckDB only: the BigQuery target needs a Google login and stays out of CI.
+# The lint-and-test job runs ruff and pytest; drop it if another workflow already does.
 name: CI
 
 on:
   push:
-    branches: [main]
   pull_request:
 
-jobs:
-  quality:
-    name: Lint and tests
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
+permissions:
+  contents: read
 
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+jobs:
+  dbt-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
 
       - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Load fixture sample into DuckDB
+        run: python scripts/load_fixture_sample.py data/processed/ci_sample.duckdb
+
+      - name: dbt build (DuckDB, sample data)
+        working-directory: sparcs_dbt
+        env:
+          SPARCS_DUCKDB_PATH: ${{ github.workspace }}/data/processed/ci_sample.duckdb
+          DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          cp profiles.example.yml profiles.yml
+          dbt deps
+          dbt build --target dev --profiles-dir .
 
-      - name: Lint (ruff check)
-        run: ruff check .
+  lint-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
 
-      - name: Verify formatting (ruff format)
-        run: ruff format --check .
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
 
-      - name: Run tests
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Lint
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Tests
         run: pytest -q

@@ -100,22 +100,67 @@ def _value_label(value: float, y_prefix: str, y_pct: bool) -> str:
     return f"{y_prefix}{value:,.2f}"
 
 
+def _year_segments(x_values: list, y_values: list) -> tuple[list, list, list, list]:
+    """Split a yearly series into solid runs and dotted bridges over missing years.
+
+    A straight line across absent years implies data that does not exist, so
+    consecutive years are joined solid and gaps of more than one year are
+    joined with a thin dotted bridge. Non-integer x values are returned as one
+    solid run.
+    """
+    try:
+        is_yearly = bool(x_values) and all(float(v).is_integer() for v in x_values)
+    except (TypeError, ValueError):
+        is_yearly = False
+    if not is_yearly:
+        return x_values, y_values, [], []
+    solid_x: list = []
+    solid_y: list = []
+    gap_x: list = []
+    gap_y: list = []
+    for index, (x_value, y_value) in enumerate(zip(x_values, y_values, strict=True)):
+        if index and int(x_value) - int(x_values[index - 1]) > 1:
+            solid_x.append(None)
+            solid_y.append(None)
+            gap_x += [x_values[index - 1], x_value, None]
+            gap_y += [y_values[index - 1], y_value, None]
+        solid_x.append(x_value)
+        solid_y.append(y_value)
+    return solid_x, solid_y, gap_x, gap_y
+
+
+def _gap_bridge(gap_x: list, gap_y: list) -> go.Scatter:
+    return go.Scatter(
+        x=gap_x,
+        y=gap_y,
+        mode="lines",
+        line={"color": LINE_COLOR, "width": 1.25, "dash": "dot"},
+        hoverinfo="skip",
+        showlegend=False,
+        connectgaps=False,
+    )
+
+
 def line_chart(
     x, y, y_prefix: str = "", x_dtick: int | None = None, y_pct: bool = False
 ) -> go.Figure:
     """Single series: thin line, ringed markers, the latest value labeled."""
     x_values, y_values = list(x), list(y)
     value_format = _value_format(y_prefix, y_pct)
+    solid_x, solid_y, gap_x, gap_y = _year_segments(x_values, y_values)
     fig = go.Figure(
         go.Scatter(
-            x=x_values,
-            y=y_values,
+            x=solid_x,
+            y=solid_y,
+            connectgaps=False,
             mode="lines+markers",
             line={"color": LINE_COLOR, "width": 2.25},
             marker={"size": 8, "color": LINE_COLOR, "line": {"width": 2, "color": "white"}},
             hovertemplate=f"%{{x}}<br><b>{y_prefix}%{{y:{value_format}}}</b><extra></extra>",
         )
     )
+    if gap_x:
+        fig.add_trace(_gap_bridge(gap_x, gap_y))
     if x_values:
         fig.add_annotation(
             x=x_values[-1],
@@ -130,7 +175,7 @@ def line_chart(
     finished = _finish(fig, y_prefix=y_prefix, y_pct=y_pct, x_dtick=x_dtick)
     # Compact ticks (50k, 2.3M, 5.6) and one decimal on shares, so ticks
     # never repeat; a flat series gets a padded range instead of 0.0005 steps.
-    finished.update_yaxes(tickformat="percent" if y_pct else ".3~s", automargin=True)
+    finished.update_yaxes(tickformat=".1%" if y_pct else ".3~s", automargin=True)
     numeric = [float(v) for v in y_values if not pd.isna(v)]
     if numeric and max(numeric) == min(numeric):
         pad = abs(numeric[0]) * 0.05 or 1.0
@@ -304,16 +349,20 @@ def control_chart(
     x_dtick: int = 2,
 ) -> go.Figure:
     years = sorted(series)
+    solid_x, solid_y, gap_x, gap_y = _year_segments(years, [series[year] for year in years])
     fig = go.Figure(
         go.Scatter(
-            x=years,
-            y=[series[year] for year in years],
+            x=solid_x,
+            y=solid_y,
+            connectgaps=False,
             mode="lines+markers",
             line={"color": LINE_COLOR, "width": 2.25},
             marker={"size": 8, "color": LINE_COLOR, "line": {"width": 2, "color": "white"}},
             showlegend=False,
         )
     )
+    if gap_x:
+        fig.add_trace(_gap_bridge(gap_x, gap_y))
     if result.upper_control_limit is not None:
         for value, label, color in [
             (result.center_line, "Centerline (baseline mean)", MUTED),

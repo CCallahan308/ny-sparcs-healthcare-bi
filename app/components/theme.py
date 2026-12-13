@@ -59,6 +59,11 @@ _CSS = """
     font-family: Inter, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     font-feature-settings: "cv11", "ss01";
   }
+  /* Streamlit sets its own heading font with a more specific rule. */
+  [data-testid="stHeading"], [data-testid="stHeading"] *,
+  [data-testid="stMarkdownContainer"] :is(h1, h2, h3, h4, h5, h6) {
+    font-family: Inter, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;
+  }
   [data-testid="stAppViewContainer"] {background: #F5F7F6;}
   [data-testid="stHeader"] {background: rgba(245, 247, 246, .85); backdrop-filter: blur(6px);}
   .block-container {max-width: 1200px; padding-top: 3.6rem; padding-bottom: 3rem;}
