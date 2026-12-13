@@ -12,6 +12,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.config import DUCKDB_PATH, MARTS_DIR  # noqa: E402
+from src.dbt_runner import DBT_NORMALIZED_RELATION  # noqa: E402
 from src.quality import validate_marts  # noqa: E402
 
 
@@ -24,7 +25,7 @@ def main() -> int:
         return 1
     conn = duckdb.connect(str(DUCKDB_PATH), read_only=True)
     try:
-        issues = validate_marts(conn, MARTS_DIR)
+        issues = validate_marts(conn, MARTS_DIR, normalized_relation=DBT_NORMALIZED_RELATION)
     finally:
         conn.close()
     if issues:

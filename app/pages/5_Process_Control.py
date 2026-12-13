@@ -101,7 +101,10 @@ if not annual:
     st.info("The selected series has no observations in the current marts.")
     st.stop()
 
-st.markdown(f"#### {METRIC_LABELS[metric]}: {series_label}")
+section_title = METRIC_LABELS[metric]
+if metric in mdc_metrics:
+    section_title = f"{section_title}: {series_label}"
+st.markdown(f"#### {section_title}")
 result = control_charts.xmr(annual, baseline_window=baseline_window)
 prefix = "$" if "cost" in metric else ""
 
@@ -112,10 +115,12 @@ st.plotly_chart(
 )
 
 if not result.is_sufficient:
-    st.warning(result.insufficient_reason)
+    reason = result.insufficient_reason or ""
+    st.warning(reason[:1].upper() + reason[1:])
     st.caption(
         "Control limits are not computed with too few baseline observations; "
-        "the series is still shown for context."
+        "the series is still shown for context. Dotted segments bridge years "
+        "that are not in the data."
     )
 else:
     baseline_span = f"{result.baseline_years[0]}-{result.baseline_years[-1]}"

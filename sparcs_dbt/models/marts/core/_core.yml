@@ -1,0 +1,31 @@
+models:
+  - name: dim_payer_class
+    description: Harmonized payer classes (2009-2016 and 2017+ taxonomies), from seed payer_classes.
+    columns:
+      - name: payer_class
+        data_tests: [unique, not_null]
+
+  - name: dim_service_line
+    description: APR-MDC service lines with their canonical (most recent) label.
+    columns:
+      - name: mdc_code
+        data_tests:
+          - unique
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['00', '01', '02', '03', '04', '05', '06', '07', '08', '09', '10',
+                         '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21',
+                         '22', '23', '24', '25']
+
+  - name: dim_apr_drg
+    description: APR-DRGs with their canonical (most recent) label.
+    columns:
+      - name: apr_drg_code
+        data_tests: [unique, not_null]
+
+  - name: dim_facility
+    description: Non-redacted facilities; name and county from the most recent year.
+    columns:
+      - name: facility_id
+        data_tests: [unique, not_null]

@@ -1,0 +1,4 @@
+# Git source instead of hub.getdbt.com so `dbt deps` needs only github.com.
+packages:
+  - git: "https://github.com/dbt-labs/dbt-utils.git"
+    revision: "1.4.2"

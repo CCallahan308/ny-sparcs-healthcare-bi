@@ -1,10 +1,15 @@
+# Brand theme. Widgets (sliders, toggles, focus rings) use primaryColor;
+# app/components/theme.py styles the rest.
 [theme]
 base = "light"
 primaryColor = "#0F6E63"
 backgroundColor = "#FFFFFF"
 secondaryBackgroundColor = "#F7F8F8"
-textColor = "#2B2F2E"
+textColor = "#1D2523"
 font = "sans serif"
 
 [server]
 headless = true
+
+[browser]
+gatherUsageStats = false

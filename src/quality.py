@@ -30,18 +30,27 @@ MEASURE_COLUMNS = {
 }
 
 
-def validate_marts(conn: duckdb.DuckDBPyConnection, marts_dir: Path) -> list[str]:
-    """Return a list of issues; an empty list means every check passed."""
+def validate_marts(
+    conn: duckdb.DuckDBPyConnection,
+    marts_dir: Path,
+    normalized_relation: str = "stg_normalized",
+) -> list[str]:
+    """Return a list of issues; an empty list means every check passed.
+
+    `normalized_relation` is the discharge-level table the marts were built
+    from: analytics.int_discharges_enriched for dbt builds, stg_normalized
+    for the legacy SQL path. It is a code constant, never user input.
+    """
     issues: list[str] = []
 
     staging_years = {
         row[0]
         for row in conn.execute(
-            "SELECT DISTINCT discharge_year FROM stg_normalized ORDER BY 1"
+            f"SELECT DISTINCT discharge_year FROM {normalized_relation} ORDER BY 1"
         ).fetchall()
     }
     staging_totals = conn.execute(
-        "SELECT COUNT(*), COALESCE(SUM(total_costs), 0) FROM stg_normalized"
+        f"SELECT COUNT(*), COALESCE(SUM(total_costs), 0) FROM {normalized_relation}"
     ).fetchone()
 
     for file_name in MART_EXPORTS.values():
@@ -100,21 +109,22 @@ def write_run_metadata(
     marts_dir: Path,
     mart_row_counts: dict[str, int],
     source_files: dict[int, Path],
+    normalized_relation: str = "stg_normalized",
 ) -> None:
     """Record what was built, from what, and which payer values fell to 'Other'."""
     per_year = conn.execute(
-        """
+        f"""
         SELECT discharge_year, source_file, COUNT(*),
             COUNT(DISTINCT facility_id) FILTER (WHERE NOT facility_redacted)
-        FROM stg_normalized
+        FROM {normalized_relation}
         GROUP BY 1, 2
         ORDER BY 1
         """
     ).fetchall()
     unmapped_payers = conn.execute(
-        """
+        f"""
         SELECT discharge_year, payer_raw, COUNT(*)
-        FROM stg_normalized
+        FROM {normalized_relation}
         WHERE payer_class = 'Other'
         GROUP BY 1, 2
         ORDER BY 1, 3 DESC

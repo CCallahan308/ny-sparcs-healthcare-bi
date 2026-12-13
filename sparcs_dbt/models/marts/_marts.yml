@@ -1,0 +1,188 @@
+# Marts match the legacy Parquet outputs one for one (src/config.MART_EXPORTS).
+# Column lists and grains must not change without an app change.
+# Payer class list must match seeds/payer_classes.csv.
+
+models:
+  - name: mart_executive_kpis
+    description: >
+      Additive KPI base for the Executive Summary. Grain: discharge_year x
+      facility x county x service line x payer class.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [discharge_year, facility_id, facility_name, county,
+                                     facility_redacted, mdc_code, mdc_description, payer_class]
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "discharges > 0"
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "high_severity_discharges <= discharges and ed_origin_discharges <= discharges and post_acute_discharges <= discharges"
+    columns:
+      - name: discharge_year
+        data_tests: [not_null]
+      - name: payer_class
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Medicare', 'Medicaid', 'Private', 'Managed Care', 'Self-Pay',
+                         'Other Government', 'Other', 'Unknown']
+          - relationships:
+              arguments:
+                to: ref('dim_payer_class')
+                field: payer_class
+      - name: mdc_code
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_service_line')
+                field: mdc_code
+      - name: facility_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_facility')
+                field: facility_id
+              config:
+                where: "not facility_redacted"
+
+  - name: mart_executive_trends
+    description: "Statewide yearly totals and rates. Grain: discharge_year."
+    columns:
+      - name: discharge_year
+        data_tests: [unique, not_null]
+      - name: discharges
+        data_tests: [not_null]
+      - name: high_severity_share
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1
+
+  - name: mart_payer_exposure
+    description: "Discharges and estimated cost by payer class. Grain: year x facility x county x payer class."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [discharge_year, facility_id, facility_name, county, payer_class]
+    columns:
+      - name: payer_class
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Medicare', 'Medicaid', 'Private', 'Managed Care', 'Self-Pay',
+                         'Other Government', 'Other', 'Unknown']
+
+  - name: mart_service_line_summary
+    description: "Volume, cost and LOS by service line and APR-DRG. Grain: year x MDC x APR-DRG."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [discharge_year, mdc_code, mdc_description, apr_drg_code, apr_drg_description]
+    columns:
+      - name: mdc_code
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_service_line')
+                field: mdc_code
+      - name: apr_drg_code
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_apr_drg')
+                field: apr_drg_code
+
+  - name: mart_facility_benchmarks
+    description: "Facility yearly aggregates, redacted records excluded. Grain: year x facility."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [discharge_year, facility_id, facility_name, county]
+    columns:
+      - name: facility_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_facility')
+                field: facility_id
+
+  - name: mart_facility_drg_benchmarks
+    description: "Facility x APR-DRG detail feeding the cost index. Grain: year x facility x APR-DRG."
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [discharge_year, facility_id, facility_name, county, apr_drg_code, apr_drg_description]
+    columns:
+      - name: facility_id
+        data_tests: [not_null]
+      - name: apr_drg_code
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_apr_drg')
+                field: apr_drg_code
+
+  - name: mart_process_control_series
+    description: Numerator, denominator and value per metric series and year, for XmR charts.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [metric, series_id, discharge_year]
+    columns:
+      - name: metric
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['alos', 'cost_per_discharge', 'post_acute_rate', 'high_severity_share',
+                         'ed_origin_rate', 'alos_mdc', 'cost_per_discharge_mdc']
+      - name: denominator
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+
+  - name: mart_data_quality_summary
+    description: Completeness and invalid-value profile per year.
+    columns:
+      - name: year
+        data_tests: [unique, not_null]
+      - name: negative_costs
+        description: Must stay 0; the loader never writes negative costs.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 0
+
+  - name: mart_facility_cost_index
+    description: >
+      Case-mix adjusted cost index per facility and year (indirect
+      standardization against the median facility cost per discharge for
+      each APR-DRG). Index above 1.0 is an outlier signal, not a finding.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [discharge_year, facility_id]
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "cost_index > 0"
+          config:
+            where: "cost_index is not null"
+    columns:
+      - name: status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['ok', 'suppressed_low_volume']
+      - name: facility_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_facility')
+                field: facility_id

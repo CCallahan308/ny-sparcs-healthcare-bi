@@ -82,10 +82,11 @@ severity = severity.assign(
     low=1 - severity["high_severity_share"],
     high=severity["high_severity_share"],
 ).set_index("drg_label")[["low", "high"]]
+severity.columns = ["Not high (0-2)", "High (3-4)"]
 st.plotly_chart(
     charts.horizontal_stacked_share(
         severity,
-        colors={"low": "#C6DCD8", "high": "#0F6E63"},
+        colors={"Not high (0-2)": "#C6DCD8", "High (3-4)": "#0F6E63"},
     ),
     width="stretch",
     key="drg_severity_mix",
@@ -103,13 +104,15 @@ st.dataframe(
         "mdc_description": "Service line (MDC)",
         "apr_drg_code": "APR-DRG",
         "apr_drg_description": "APR-DRG description",
-        "discharges": st.column_config.NumberColumn("Discharges", format=",.0f"),
-        "estimated_cost": st.column_config.NumberColumn("Estimated cost", format="$,.0f"),
+        "discharges": st.column_config.NumberColumn("Discharges", format="%,.0f"),
+        "estimated_cost": st.column_config.NumberColumn("Estimated cost", format="$%,.0f"),
         "cost_per_discharge": st.column_config.NumberColumn(
-            "Est. cost / discharge", format="$,.0f"
+            "Est. cost / discharge", format="$%,.0f"
         ),
-        "alos": st.column_config.NumberColumn("ALOS", format=".1f"),
-        "high_severity_share": st.column_config.NumberColumn("High-severity share", format=".1%"),
+        "alos": st.column_config.NumberColumn("ALOS", format="%.1f"),
+        "high_severity_share": st.column_config.NumberColumn(
+            "High-severity share", format="percent"
+        ),
         "los_days_sum": None,
         "high_severity_discharges": None,
     },
@@ -140,7 +143,15 @@ if first_year < last_year:
     pivot["cost_change"] = (
         pivot[("estimated_cost", last_year)] / pivot[("estimated_cost", first_year)] - 1
     )
-    movers = pivot.reset_index().sort_values("discharge_change", ascending=False)
+    movers = pivot.reset_index()
+    # Flatten the (measure, year) MultiIndex so column_config keys match.
+    movers.columns = [
+        "_".join(str(part) for part in column if part != "")
+        if isinstance(column, tuple)
+        else column
+        for column in movers.columns
+    ]
+    movers = movers.sort_values("discharge_change", ascending=False)
     up = movers.head(5)[["apr_drg_description", "apr_drg_code", "discharge_change", "cost_change"]]
     down = movers.tail(5).sort_values("discharge_change")[
         ["apr_drg_description", "apr_drg_code", "discharge_change", "cost_change"]
@@ -154,9 +165,9 @@ if first_year < last_year:
                 "apr_drg_description": "APR-DRG",
                 "apr_drg_code": None,
                 "discharge_change": st.column_config.NumberColumn(
-                    "Discharge change", format="+.1%"
+                    "Discharge change", format="percent"
                 ),
-                "cost_change": st.column_config.NumberColumn("Cost change", format="+.1%"),
+                "cost_change": st.column_config.NumberColumn("Cost change", format="percent"),
             },
             hide_index=True,
             width="stretch",
@@ -169,9 +180,9 @@ if first_year < last_year:
                 "apr_drg_description": "APR-DRG",
                 "apr_drg_code": None,
                 "discharge_change": st.column_config.NumberColumn(
-                    "Discharge change", format="+.1%"
+                    "Discharge change", format="percent"
                 ),
-                "cost_change": st.column_config.NumberColumn("Cost change", format="+.1%"),
+                "cost_change": st.column_config.NumberColumn("Cost change", format="percent"),
             },
             hide_index=True,
             width="stretch",

@@ -1,0 +1,40 @@
+name: sparcs_dbt
+version: "1.0.0"
+config-version: 2
+require-dbt-version: [">=1.12.0", "<1.13.0"]
+
+profile: sparcs_dbt
+
+flags:
+  send_anonymous_usage_stats: false
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+analysis-paths: ["analyses"]
+snapshot-paths: ["snapshots"]
+
+clean-targets: ["target", "dbt_packages"]
+
+# Benchmark suppression policy. Mirrors src/config.py
+# (MIN_DRG_VOLUME_PER_PERIOD, MIN_FACILITY_VOLUME_PER_PERIOD) and
+# docs/metric_definitions.md, metric 8. Change both places together.
+vars:
+  min_drg_volume: 30
+  min_facility_volume: 100
+
+models:
+  sparcs_dbt:
+    staging:
+      +materialized: view
+    intermediate:
+      +materialized: table
+    marts:
+      +materialized: table
+    semantic:
+      +materialized: view
+
+seeds:
+  sparcs_dbt:
+    +quote_columns: false

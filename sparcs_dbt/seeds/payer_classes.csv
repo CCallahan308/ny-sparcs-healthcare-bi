@@ -1,0 +1,9 @@
+payer_class,description,sort_order
+Medicare,Medicare fee-for-service and Medicare-labeled primary payer,1
+Medicaid,Medicaid primary payer,2
+Private,"Commercial insurance, Blue Cross plans and insurance companies",3
+Managed Care,"Managed care, unspecified (pre-2017 taxonomy)",4
+Self-Pay,Self-pay,5
+Other Government,"Federal, state, local, VA and CHAMPUS programs",6
+Other,Non-blank source value outside the explicit map (reported in run metadata),7
+Unknown,Blank or missing primary payer,8
