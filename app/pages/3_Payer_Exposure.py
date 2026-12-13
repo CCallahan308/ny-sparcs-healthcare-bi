@@ -104,21 +104,31 @@ facility = (
 facility["payer_share"] = facility.groupby("facility_name")["discharges"].transform(
     lambda values: values / values.sum()
 )
-table = facility.pivot_table(
-    index=["facility_name", "county"], columns="payer_class", values="payer_share"
-).fillna(0)
+table = (
+    facility.pivot_table(
+        index=["facility_name", "county"], columns="payer_class", values="payer_share"
+    )
+    .fillna(0)
+    .reset_index()
+)
+# Plain string column names so column_config keys match.
+table.columns = [str(column) for column in table.columns]
+payer_columns = [column for column in table.columns if column not in ("facility_name", "county")]
 st.dataframe(
     table,
     column_config={
-        payer_class: st.column_config.NumberColumn(payer_class, format=".1%")
-        for payer_class in table.columns
+        "facility_name": "Facility",
+        "county": "County",
+        **{
+            payer_class: st.column_config.NumberColumn(payer_class, format="percent")
+            for payer_class in payer_columns
+        },
     },
+    hide_index=True,
     width="stretch",
     height=380,
 )
-data.download_button(
-    table.reset_index(), "payer_by_facility.csv", "Download facility payer mix (CSV)"
-)
+data.download_button(table, "payer_by_facility.csv", "Download facility payer mix (CSV)")
 
 st.warning(
     "Limitation: payer analysis here is exposure, not reimbursement, net "

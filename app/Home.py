@@ -32,6 +32,34 @@ beyond their historical process behavior.
 """
 )
 
+metadata = data.load_run_metadata()
+if metadata:
+    years = [entry["year"] for entry in metadata["staged_years"]]
+    rows = sum(entry["rows"] for entry in metadata["staged_years"])
+    facilities = max(entry.get("distinct_facilities", 0) for entry in metadata["staged_years"])
+    st.markdown(
+        '<div class="hero-band"><div class="hero-label">Current build</div>'
+        '<div class="hero-grid">'
+        f'<div><div class="hero-value">{rows:,}</div>'
+        '<div class="hero-note">discharge records staged</div></div>'
+        f'<div><div class="hero-value">{len(years)} years</div>'
+        f'<div class="hero-note">{min(years)} to {max(years)}</div></div>'
+        f'<div><div class="hero-value">{facilities:,}</div>'
+        '<div class="hero-note">facilities in the largest year</div></div>'
+        "</div></div>",
+        unsafe_allow_html=True,
+    )
+    st.caption(
+        f"Marts built {metadata['generated_utc']} by `scripts/run_pipeline.py` "
+        "(dbt build, then Parquet export). Estimated costs are DOH-derived "
+        "estimates; charges are not reimbursement."
+    )
+else:
+    st.info(
+        "No marts have been built yet. Run `python scripts/run_pipeline.py` to "
+        "build them from downloaded SPARCS files."
+    )
+
 st.markdown("#### What each page answers")
 benchmark_scope = (
     "sample" if data.is_demo_mart("facility_drg_benchmarks.parquet") else "selected data"
@@ -65,27 +93,16 @@ page_guide = [
         "What is in the data, what is missing, and what should not be compared across years?",
     ),
 ]
-st.markdown(
-    "| Page | Business question |\n|---|---|\n"
-    + "".join(f"| {page} | {question} |\n" for page, question in page_guide)
-)
-
-metadata = data.load_run_metadata()
-if metadata:
-    years = [entry["year"] for entry in metadata["staged_years"]]
-    rows = sum(entry["rows"] for entry in metadata["staged_years"])
-    st.markdown("#### Current build")
-    st.markdown(
-        f"- Discharge records staged: {rows:,} across {len(years)} years "
-        f"({min(years)} to {max(years)}).\n"
-        f"- Marts built {metadata['generated_utc']} by `scripts/run_pipeline.py`.\n"
-        "- Estimated costs are DOH-derived estimates; charges are not reimbursement."
-    )
-else:
-    st.info(
-        "No marts have been built yet. Run `python scripts/run_pipeline.py` to "
-        "build them from downloaded SPARCS files."
-    )
+for row_start in range(0, len(page_guide), 3):
+    columns = st.columns(3)
+    for offset, (page, question) in enumerate(page_guide[row_start : row_start + 3]):
+        number = row_start + offset + 1
+        columns[offset].markdown(
+            f'<div class="q-card"><div class="q-num">{number:02d}</div>'
+            f'<div class="q-title">{page}</div><div class="q-body">{question}</div></div>',
+            unsafe_allow_html=True,
+        )
+    st.markdown("")
 
 theme.definitions_expander()
 

@@ -121,7 +121,7 @@ chart_specs = [
     ("Discharges by year", yearly["discharges"], ""),
     ("Estimated cost per discharge", yearly["cost_per_discharge"], "$"),
     ("Average length of stay (days)", yearly["alos"], ""),
-    ("High-severity share of discharges", yearly["high_severity_share"], ""),
+    ("High-severity share of discharges", yearly["high_severity_share"], "%"),
 ]
 left, right = st.columns(2)
 for index, (title, series, prefix) in enumerate(chart_specs):
@@ -129,7 +129,12 @@ for index, (title, series, prefix) in enumerate(chart_specs):
     with target:
         st.markdown(f"#### {title}")
         st.plotly_chart(
-            charts.line_chart(series.index, series, y_prefix=prefix),
+            charts.line_chart(
+                series.index,
+                series,
+                y_prefix="" if prefix == "%" else prefix,
+                y_pct=prefix == "%",
+            ),
             width="stretch",
             key=f"trend_{index}",
         )
@@ -154,7 +159,6 @@ st.plotly_chart(
             "Share of discharges": share_discharges,
             "Share of estimated cost": share_cost,
         },
-        colors={"Share of discharges": "#8FC3BA", "Share of estimated cost": "#0F6E63"},
     ),
     width="stretch",
     key="payer_exposure",

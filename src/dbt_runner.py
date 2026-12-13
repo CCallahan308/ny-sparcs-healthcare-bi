@@ -81,15 +81,15 @@ def run_dbt_build(
     timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
 ) -> None:
     """Run `dbt build --target dev` against `db_path`; raise DbtRunError on failure."""
-    common = ["--project-dir", str(DBT_PROJECT_DIR)]
-    if target_path is not None:
-        common += ["--target-path", str(target_path)]
+    project = ["--project-dir", str(DBT_PROJECT_DIR)]
+    # `dbt deps` rejects --target-path, so only `build` gets it.
+    target = ["--target-path", str(target_path)] if target_path is not None else []
     # The child gets its own environment; this process's os.environ is not changed.
     env = {**os.environ, "SPARCS_DUCKDB_PATH": str(db_path.resolve())}
     with _profiles_dir() as profiles:
         if not (DBT_PROJECT_DIR / "dbt_packages").exists():
-            _invoke(["deps", *common, "--profiles-dir", str(profiles)], env, timeout_seconds)
-        args = ["build", *common, "--profiles-dir", str(profiles), "--target", "dev"]
+            _invoke(["deps", *project, "--profiles-dir", str(profiles)], env, timeout_seconds)
+        args = ["build", *project, *target, "--profiles-dir", str(profiles), "--target", "dev"]
         if dbt_vars:
             args += ["--vars", json.dumps(dict(dbt_vars))]  # JSON is valid YAML
         _invoke(args, env, timeout_seconds)

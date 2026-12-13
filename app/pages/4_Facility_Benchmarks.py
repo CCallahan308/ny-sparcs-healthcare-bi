@@ -99,22 +99,24 @@ st.dataframe(
     column_config={
         "facility_name": "Facility",
         "county": "County",
-        "total_discharges": st.column_config.NumberColumn("Discharges (period)", format=",.0f"),
-        "qualifying_drgs": st.column_config.NumberColumn("Qualifying DRGs", format=",.0f"),
+        "total_discharges": st.column_config.NumberColumn("Discharges (period)", format="%,.0f"),
+        "qualifying_drgs": st.column_config.NumberColumn("Qualifying DRGs", format="%,.0f"),
         "qualifying_discharges": st.column_config.NumberColumn(
-            "Qualifying discharges", format=",.0f"
+            "Qualifying discharges", format="%,.0f"
         ),
         "suppressed_drg_comparisons": st.column_config.NumberColumn(
-            "Suppressed comparisons", format=",.0f"
+            "Suppressed comparisons", format="%,.0f"
         ),
-        "estimated_cost": st.column_config.NumberColumn("Estimated cost", format="$,.0f"),
+        "estimated_cost": st.column_config.NumberColumn("Estimated cost", format="$%,.0f"),
         "expected_benchmark_cost": st.column_config.NumberColumn(
-            "Expected at median rates", format="$,.0f"
+            "Expected at median rates", format="$%,.0f"
         ),
-        "cost_index": st.column_config.NumberColumn("Cost index", format=".2f"),
-        "cost_index_percentile": st.column_config.NumberColumn("Percentile", format=".1f"),
-        "alos": st.column_config.NumberColumn("ALOS", format=".1f"),
-        "high_severity_share": st.column_config.NumberColumn("High-severity share", format=".1%"),
+        "cost_index": st.column_config.NumberColumn("Cost index", format="%.2f"),
+        "cost_index_percentile": st.column_config.NumberColumn("Percentile", format="%.1f"),
+        "alos": st.column_config.NumberColumn("ALOS", format="%.1f"),
+        "high_severity_share": st.column_config.NumberColumn(
+            "High-severity share", format="percent"
+        ),
         "status": "Status",
         "facility_id": None,
     },
