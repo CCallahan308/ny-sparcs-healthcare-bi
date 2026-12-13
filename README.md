@@ -17,7 +17,20 @@ operations committee.
 ![Streamlit](https://img.shields.io/badge/Streamlit-1.63-0F6E63)
 ![License: MIT](https://img.shields.io/badge/license-MIT-0F6E63)
 
-![Executive Summary page](docs/screenshots/hero.png)
+![The Executive Summary page of the Streamlit app](docs/screenshots/hero.png)
+
+<table>
+  <tr>
+    <td width="33%"><a href="#the-app"><img src="docs/screenshots/home.png" alt="App home page"></a></td>
+    <td width="33%"><a href="#architecture"><img src="docs/images/architecture.png" alt="Architecture diagram"></a></td>
+    <td width="33%"><a href="#dbt-project"><img src="docs/images/dbt_lineage.png" alt="dbt lineage graph"></a></td>
+  </tr>
+  <tr>
+    <td align="center"><b><a href="#the-app">The app</a></b><br>Home plus six decision pages</td>
+    <td align="center"><b><a href="#architecture">Architecture</a></b><br>Public files to a tested product</td>
+    <td align="center"><b><a href="#dbt-project">dbt lineage</a></b><br>Raw discharges to governed KPIs</td>
+  </tr>
+</table>
 
 ## At a glance
 
@@ -35,8 +48,8 @@ operations committee.
 
 - **Analytics engineering.** A layered dbt project (sources, staging,
   intermediate, marts) with `ref()`/`source()` lineage, seeds for business
-  mappings, generic, `dbt_utils` and singular tests, and a lineage graph from
-  `dbt docs`.
+  mappings, generic, `dbt_utils` and singular tests, and a lineage graph drawn
+  from the dbt manifest.
 - **Metric governance.** KPIs are defined once in the dbt Semantic Layer,
   validated with MetricFlow, and documented with the decision each one
   supports. The write-up below explains which KPIs were left out and why.
@@ -65,11 +78,20 @@ operations committee.
 | Process Control | Which annual metrics show signals for investigation rather than routine variation? |
 | Data Quality | What is in the data, what is missing, and what should not be compared across years? |
 
-| | |
-|---|---|
-| ![Executive Summary](docs/screenshots/executive_summary.png) | ![Service Lines](docs/screenshots/service_lines.png) |
-| ![Payer Exposure](docs/screenshots/payer_exposure.png) | ![Facility Benchmarks](docs/screenshots/facility_benchmarks.png) |
-| ![Process Control](docs/screenshots/process_control.png) | ![Data Quality](docs/screenshots/data_quality.png) |
+<table>
+  <tr>
+    <td width="33%" valign="top"><b>Executive Summary</b><br><img src="docs/screenshots/executive_summary.png" alt="Executive Summary page"></td>
+    <td width="33%" valign="top"><b>Service Lines</b><br><img src="docs/screenshots/service_lines.png" alt="Service Lines page"></td>
+    <td width="33%" valign="top"><b>Payer Exposure</b><br><img src="docs/screenshots/payer_exposure.png" alt="Payer Exposure page"></td>
+  </tr>
+  <tr>
+    <td valign="top"><b>Facility Benchmarks</b><br><img src="docs/screenshots/facility_benchmarks.png" alt="Facility Benchmarks page"></td>
+    <td valign="top"><b>Process Control</b><br><img src="docs/screenshots/process_control.png" alt="Process Control page"></td>
+    <td valign="top"><b>Data Quality</b><br><img src="docs/screenshots/data_quality.png" alt="Data Quality page"></td>
+  </tr>
+</table>
+
+Click any screenshot for the full page.
 
 Screenshots show the hosted demo build: the committed demo marts, built from
 50,000-record samples of 2009, 2011 and 2024. With only three sample years,
@@ -118,18 +140,14 @@ See [docs/limitations.md](docs/limitations.md) before quoting any figure.
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    A[health.data.ny.gov\n16 annual SPARCS files\nsrc/sources.toml registry] -->|src/download.py\nretry + manifest| B[data/raw CSVs\ngitignored]
-    B -->|src/ingest.py\nheader normalization\ncanonical aliases| C[(DuckDB\nstg_discharges)]
-    C -->|dbt build --target dev\nsparcs_dbt/: staging, intermediate,\nmarts, 75 tests, 8 metrics| M[(DuckDB\nanalytics schema)]
-    M -->|src/transform.py\nCOPY to Parquet| D[(8 Parquet marts\nZSTD, data/marts)]
-    C -.->|scripts/export_raw_for_bigquery.py\nbq load| G[(BigQuery sandbox\nsparcs_raw)]
-    G -.->|dbt build --target bq| H[(BigQuery\nsparcs_analytics)]
-    D -->|app/components/data.py\ncached loaders| E[Streamlit app\nHome + 6 pages]
-    D -.->|scripts/export_demo_marts.py\n50k-row sample marts| F[(demo_marts/\ncommitted fallback)]
-    F -.-> E
-```
+![Architecture: SPARCS files are downloaded and ingested to DuckDB by Python, transformed and tested by dbt (with a BigQuery target), exported to Parquet marts, and served by the Streamlit app](docs/images/architecture.png)
+
+Solid arrows are the local build: Python downloads and ingests the files to
+DuckDB, `dbt build --target dev` builds and tests every model, a failed test
+stops the run, and `src/transform.py` exports the marts to Parquet for the
+app. Dashed arrows are the BigQuery target and the committed demo marts that
+the public Streamlit Cloud build serves. The diagram is rendered by
+`scripts/render_readme_diagrams.py`.
 
 | Path | Responsibility |
 |---|---|
@@ -139,17 +157,20 @@ flowchart LR
 | `data/` | `raw/` and `processed/` gitignored; `marts/` is the local build output |
 | `demo_marts/` | Committed sample-built marts; served when `data/marts/` is absent |
 | `app/` | Streamlit pages and shared components (theme, filters, charts) |
-| `scripts/` | Pipeline runner, mart validation, demo-mart export, screenshots |
+| `scripts/` | Pipeline runner, mart validation, demo-mart export, screenshots and README diagrams |
 | `tests/` | pytest suite; synthetic fixtures only, never SPARCS extracts |
 | `docs/` | Architecture, data dictionary, metric definitions, limitations, SPC methodology |
 
 ## dbt project
 
-![dbt lineage graph](docs/screenshots/dbt_lineage.png)
+![dbt lineage graph: sources and seeds, staging, intermediate, marts and dimensions, semantic models, governed KPIs](docs/images/dbt_lineage.png)
 
 The SQL lives in `sparcs_dbt/` (dbt-core 1.12.8, dbt-duckdb 1.11.1,
-dbt-bigquery 1.12.5, dbt_utils 1.4.2). Lineage above is the `dbt docs`
-graph: raw source, staging, intermediate, marts, semantic models, metrics.
+dbt-bigquery 1.12.5, dbt_utils 1.4.2). The lineage above is drawn from
+`sparcs_dbt/target/manifest.json` by `scripts/render_readme_diagrams.py`, so
+it always matches the project: raw source and seeds, staging, intermediate,
+marts and dimensions, semantic models, then the governed KPIs. For the
+interactive graph with column docs, run `dbt docs generate && dbt docs serve`.
 
 | Layer | Models | Rule |
 |---|---|---|
