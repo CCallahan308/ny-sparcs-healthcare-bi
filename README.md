@@ -19,18 +19,11 @@ operations committee.
 
 ![The Executive Summary page of the Streamlit app](docs/screenshots/hero.png)
 
-<table>
-  <tr>
-    <td width="33%"><a href="#the-app"><img src="docs/screenshots/home.png" alt="App home page"></a></td>
-    <td width="33%"><a href="#architecture"><img src="docs/images/architecture.png" alt="Architecture diagram"></a></td>
-    <td width="33%"><a href="#dbt-project"><img src="docs/images/dbt_lineage.png" alt="dbt lineage graph"></a></td>
-  </tr>
-  <tr>
-    <td align="center"><b><a href="#the-app">The app</a></b><br>Home plus six decision pages</td>
-    <td align="center"><b><a href="#architecture">Architecture</a></b><br>Public files to a tested product</td>
-    <td align="center"><b><a href="#dbt-project">dbt lineage</a></b><br>Raw discharges to governed KPIs</td>
-  </tr>
-</table>
+![Architecture: SPARCS files are downloaded and ingested to DuckDB by Python, transformed and tested by dbt (with a BigQuery target), exported to Parquet marts, and served by the Streamlit app](docs/images/architecture.png)
+
+![dbt lineage graph: sources and seeds, staging, intermediate, marts and dimensions, semantic models, governed KPIs](docs/images/dbt_lineage.png)
+
+More on each: [the app](#the-app), [architecture](#architecture), [dbt project](#dbt-project).
 
 ## At a glance
 
@@ -140,9 +133,7 @@ See [docs/limitations.md](docs/limitations.md) before quoting any figure.
 
 ## Architecture
 
-![Architecture: SPARCS files are downloaded and ingested to DuckDB by Python, transformed and tested by dbt (with a BigQuery target), exported to Parquet marts, and served by the Streamlit app](docs/images/architecture.png)
-
-Solid arrows are the local build: Python downloads and ingests the files to
+In the architecture diagram at the top, solid arrows are the local build: Python downloads and ingests the files to
 DuckDB, `dbt build --target dev` builds and tests every model, a failed test
 stops the run, and `src/transform.py` exports the marts to Parquet for the
 app. Dashed arrows are the BigQuery target and the committed demo marts that
@@ -163,10 +154,8 @@ the public Streamlit Cloud build serves. The diagram is rendered by
 
 ## dbt project
 
-![dbt lineage graph: sources and seeds, staging, intermediate, marts and dimensions, semantic models, governed KPIs](docs/images/dbt_lineage.png)
-
 The SQL lives in `sparcs_dbt/` (dbt-core 1.12.8, dbt-duckdb 1.11.1,
-dbt-bigquery 1.12.5, dbt_utils 1.4.2). The lineage above is drawn from
+dbt-bigquery 1.12.5, dbt_utils 1.4.2). The lineage graph at the top is drawn from
 `sparcs_dbt/target/manifest.json` by `scripts/render_readme_diagrams.py`, so
 it always matches the project: raw source and seeds, staging, intermediate,
 marts and dimensions, semantic models, then the governed KPIs. For the
