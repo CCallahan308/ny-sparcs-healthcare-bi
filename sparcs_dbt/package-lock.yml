@@ -1,0 +1,5 @@
+packages:
+  - git: https://github.com/dbt-labs/dbt-utils.git
+    name: dbt_utils
+    revision: fcc27ac4f7d55204fb2b1b9c652dec4f13457bfc
+sha1_hash: 4416705503149fff61c2fdf877cbfeaae0a71d3b

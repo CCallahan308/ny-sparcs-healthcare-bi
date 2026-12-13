@@ -1,0 +1,39 @@
+models:
+  - name: int_service_line_labels
+    description: Canonical (most recent year) APR-MDC label for each code.
+    columns:
+      - name: mdc_code
+        data_tests: [unique, not_null]
+
+  - name: int_apr_drg_labels
+    description: Canonical (most recent year) APR-DRG label for each code.
+    columns:
+      - name: apr_drg_code
+        data_tests: [unique, not_null]
+
+  - name: int_discharges_enriched
+    description: >
+      One row per discharge with payer class, post-acute flag, severity flag,
+      redaction flag and canonical labels. Every mart reads from this model.
+    data_tests:
+      # Joins must not fan out: same row count as staging.
+      - dbt_utils.equal_rowcount:
+          arguments:
+            compare_model: ref('stg_discharges')
+    columns:
+      - name: payer_class
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_payer_class')
+                field: payer_class
+      - name: facility_redacted
+        data_tests: [not_null]
+      - name: post_acute
+        data_tests: [not_null]
+      - name: clinical_grouping
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['CCSR', 'CCS', 'NONE']

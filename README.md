@@ -64,7 +64,10 @@ See [docs/limitations.md](docs/limitations.md) before quoting any figure.
 flowchart LR
     A[health.data.ny.gov\n16 annual SPARCS files\nsrc/sources.toml registry] -->|src/download.py\nretry + manifest| B[data/raw CSVs\ngitignored]
     B -->|src/ingest.py\nheader normalization\ncanonical aliases| C[(DuckDB\nstg_discharges)]
-    C -->|sql/staging + sql/marts| D[(8 Parquet marts\nZSTD, data/marts)]
+    C -->|dbt build --target dev\nsparcs_dbt/: staging, intermediate,\nmarts, 75 tests, 8 metrics| M[(DuckDB\nanalytics schema)]
+    M -->|src/transform.py\nCOPY to Parquet| D[(8 Parquet marts\nZSTD, data/marts)]
+    C -.->|scripts/export_raw_for_bigquery.py\nbq load| G[(BigQuery sandbox\nsparcs_raw)]
+    G -.->|dbt build --target bq| H[(BigQuery\nsparcs_analytics)]
     D -->|app/components/data.py\ncached loaders| E[Streamlit app\nHome + 6 pages]
     D -.->|scripts/export_demo_marts.py\n50k-row sample marts| F[(demo_marts/\ncommitted fallback)]
     F -.-> E
@@ -73,13 +76,99 @@ flowchart LR
 | Path | Responsibility |
 |---|---|
 | `src/` | Download, ingest, transform, metrics, quality, control charts |
-| `sql/` | Staging and mart SQL, reviewed as SQL not string literals |
+| `sparcs_dbt/` | dbt project: sources, staging, intermediate and mart models, tests, governed metrics |
+| `sql/` | Legacy staging and mart SQL, kept only as the parity oracle for `tests/test_dbt_parity.py` |
 | `data/` | `raw/` and `processed/` gitignored; `marts/` is the local build output |
 | `demo_marts/` | Committed sample-built marts; served when `data/marts/` is absent |
 | `app/` | Streamlit pages and shared components (theme, filters, charts) |
 | `scripts/` | Pipeline runner, mart validation, demo-mart export, screenshots |
 | `tests/` | pytest suite; synthetic fixtures only, never SPARCS extracts |
 | `docs/` | Architecture, data dictionary, metric definitions, limitations, SPC methodology |
+
+## dbt project
+
+![dbt lineage graph](docs/screenshots/dbt_lineage.png)
+
+The SQL lives in `sparcs_dbt/` (dbt-core 1.12.8, dbt-duckdb 1.11.1,
+dbt-bigquery 1.12.5, dbt_utils 1.4.2). Lineage above is the `dbt docs`
+graph: raw source, staging, intermediate, marts, semantic models, metrics.
+
+| Layer | Models | Rule |
+|---|---|---|
+| Source | `sparcs.raw_discharges` (table `stg_discharges` written by `src/ingest.py`) | Loaded by Python; header aliasing across schema eras stays there |
+| Staging | `stg_discharges` | Renames, trims and casts only; no rows dropped |
+| Intermediate | `int_discharges_enriched`, `int_service_line_labels`, `int_apr_drg_labels` | Joins to seeds (payer map, post-acute dispositions) and canonical labels |
+| Marts | 8 `mart_*` models + `mart_facility_cost_index`; `dim_*` dimensions | The 8 marts match the app's Parquet files one for one |
+| Semantic | `fct_executive_kpis`, `fct_payer_mix`, `fct_facility_cost_index`, `time_spine_daily` | Semantic models and metrics (latest YAML spec) |
+
+Tests: not_null and unique on keys, grain tests
+(`dbt_utils.unique_combination_of_columns`), accepted values for payer class,
+service line (APR-MDC) codes and severity, relationships from every mart to
+its dimensions, `dbt_utils.expression_is_true` for cost index > 0, and
+singular tests that reconcile every additive mart to the discharge-level
+model and check that payer shares sum to 1. One test is a warning on
+purpose: `assert_cost_per_day_numerator_matches_denominator` (see Metrics).
+
+XmR control limits stay in Python (`src/control_charts.py`). dbt builds the
+numerator / denominator series they read; the limit and run rules are
+stateful series logic that reads better and tests better in Python.
+
+### Running dbt
+
+```bash
+cd sparcs_dbt
+cp profiles.example.yml profiles.yml      # gitignored; no secrets in it
+dbt deps
+dbt build --target dev                    # DuckDB: ../data/processed/sparcs.duckdb
+dbt docs generate && dbt docs serve       # lineage and column docs
+```
+
+`python scripts/run_pipeline.py` does the whole local run: Python ingest,
+`dbt build --target dev`, then Parquet export for the app. A failed dbt test
+stops the run before any Parquet is written. `SPARCS_DUCKDB_PATH` overrides
+the DuckDB file dbt uses.
+
+Parity with the legacy SQL: `pytest tests/test_dbt_parity.py` builds both
+paths from the fixtures and compares row counts, column lists and totals per
+mart, plus the dbt cost index against `src/metrics.py`. After rebuilding the
+50k samples, `SPARCS_COMPARE_DEMO_MARTS=1 pytest tests/test_dbt_parity.py`
+also compares the new marts with the committed `demo_marts/`.
+
+### BigQuery target
+
+The `bq` target uses your own Google login (`method: oauth`), so no key
+file exists anywhere.
+
+```bash
+gcloud auth application-default login
+export SPARCS_BQ_PROJECT=<your-sandbox-project-id>
+bq --location=US mk --dataset "$SPARCS_BQ_PROJECT:sparcs_raw"
+bq --location=US mk --dataset "$SPARCS_BQ_PROJECT:sparcs_analytics"
+python scripts/export_raw_for_bigquery.py          # 50k-sample raw table to Parquet
+bq load --source_format=PARQUET --replace \
+    "$SPARCS_BQ_PROJECT:sparcs_raw.stg_discharges" "data/bigquery_export/*.parquet"
+cd sparcs_dbt && dbt build --target bq
+```
+
+Sandbox limits (no billing account): 10 GiB lifetime storage, 1 TiB of
+queries a month, and tables expire after 60 days, so rerun the load before a
+demo. DML is not available in the sandbox; this project only uses
+`CREATE TABLE AS` and `SELECT`, so it does not need it. The profile also caps
+any one query at 10 GB billed.
+
+DuckDB and BigQuery differ in a few places; macros in
+`sparcs_dbt/macros/cross_db.sql` and dbt's cross-database macros cover them:
+
+| Need | DuckDB | BigQuery |
+|---|---|---|
+| Safe integer cast | `try_cast(x as integer)` | `safe_cast(x as int64)` |
+| Exact median (window) | `quantile_cont(x, 0.5) over (...)` | `percentile_cont(x, 0.5) over (...)` |
+| Double type | `double` | `float64` |
+| Year to date | `make_date(y, 1, 1)` | `date(y, 1, 1)` |
+| Latest label per code | `arg_max(label, (year, label))` | replaced by `row_number()` on both |
+| Filtered aggregates | `count(*) filter (where ...)` | replaced by `sum(case ...)` on both |
+| Column named `rows` | allowed | reserved word, quoted with `adapter.quote` |
+| Tie-aware percentile | `partition by` a float | floats cannot be partition keys; two `rank()` calls instead |
 
 ## Metrics
 
@@ -98,6 +187,46 @@ calculated values. Full detail in
 | Post-acute discharge rate | Discharges to SNF, rehab, or other documented non-home destinations / all discharges |
 | Payer exposure | Share of discharges and of estimated cost by payer class; labeled exposure, never revenue or margin |
 | Facility cost index | Case-mix adjusted index, below |
+
+### Governed metric layer (dbt)
+
+`sparcs_dbt/models/semantic/_semantic.yml` defines 8 KPIs with the dbt 1.12
+Semantic Layer YAML spec. Each has a description, an owner and the business
+question it answers (`config.meta`). Check them with MetricFlow
+(`pip install dbt-metricflow`, then `mf validate-configs`).
+
+| # | Metric | Type | Business question |
+|---|---|---|---|
+| 1 | `discharges` | simple | How many inpatient stays, and is volume growing? |
+| 2 | `cost_per_discharge` | ratio | What does an average stay cost to deliver? |
+| 3 | `cost_per_day` | ratio | Is cost growth daily intensity rather than longer stays? |
+| 4 | `alos` | ratio | Are patients staying longer or shorter? |
+| 5 | `high_severity_share` | ratio | Is the case mix getting sicker? |
+| 6 | `ed_origin_rate` | ratio | How dependent is volume on the ED? |
+| 7 | `payer_mix_share` | ratio | How exposed is volume to each payer class? |
+| 8 | `cost_index` | ratio | Which facilities cost more than peers for the same case mix? |
+
+Metrics 1 to 6 are every card on the Executive Summary page. Input metrics
+(estimated cost, LOS days and the counts behind each rate) are defined too,
+but they are building blocks, not KPIs.
+
+**Why these 8 metrics.** A KPI earns a place when a page shows it and a
+decision turns on it. Left out on purpose:
+
+- *Average charges.* Charges are chargemaster list prices, not cost or
+  payment, and the app never shows them; a governed "average charges" KPI
+  would invite exactly the misreading `docs/limitations.md` warns against.
+- *Post-acute discharge rate.* Built in the marts and charted on Process
+  Control, but no headline card uses it; it can be promoted later.
+- *Payer share of estimated cost.* Same story as payer discharge share in a
+  second unit; one exposure KPI is enough at the top.
+- *Total estimated cost.* An input to the cost ratios; on its own it mostly
+  tracks volume.
+- *Percentile ranks and suppression counts.* Benchmark diagnostics, not KPIs.
+
+Known definition gap: metric 3 says missing LOS leaves the denominator, but
+the cost of those rows stays in the numerator (legacy behavior, kept for
+parity). The warning test above reports the affected rows each build.
 
 **Facility cost index** (indirect standardization): per facility and APR-DRG,
 cost per discharge = estimated cost / discharges; the benchmark for
@@ -195,7 +324,10 @@ ruff format --check .
 pytest -q
 ```
 
-CI runs the same gates on every push and pull request. Tests cover ingest
+CI runs the same gates on every push and pull request.
+`.github/workflows/dbt.yml` also runs `dbt build --target dev` on the
+fixture sample (`scripts/load_fixture_sample.py`); BigQuery stays out of CI,
+so CI needs no Google credentials. Tests cover ingest
 header normalization across the real schema variants, mart reconciliation,
 hand-calculated KPI and cost-index values, control-chart rules with fixtures
 whose limits are computed by hand, page rendering, KPI-to-mart

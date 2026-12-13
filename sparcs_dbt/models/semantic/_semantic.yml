@@ -1,0 +1,243 @@
+# Governed metric layer (dbt 1.12 latest Semantic Layer YAML spec).
+# Eight KPIs, each with a description, an owner and the business question it
+# answers. Simple metrics live on their semantic model; ratios are top level.
+# README "Why these 8 metrics" explains what was left out.
+
+models:
+  - name: time_spine_daily
+    description: One row per day from 2009-01-01; MetricFlow time spine.
+    time_spine:
+      standard_granularity_column: date_day
+    columns:
+      - name: date_day
+        granularity: day
+        data_tests: [unique, not_null]
+
+  - name: fct_executive_kpis
+    description: Executive Summary KPI base with a period date, one row per mart_executive_kpis row.
+    semantic_model:
+      enabled: true
+    agg_time_dimension: discharge_period_start
+    columns:
+      - name: kpi_row_id
+        entity:
+          type: primary
+          name: kpi_row
+        data_tests: [unique, not_null]
+      - name: facility_id
+        entity:
+          type: foreign
+          name: facility
+      - name: discharge_period_start
+        granularity: year
+        dimension:
+          type: time
+      - name: county
+        dimension:
+          type: categorical
+      - name: service_line
+        dimension:
+          type: categorical
+      - name: payer_class
+        dimension:
+          type: categorical
+      - name: facility_redacted
+        dimension:
+          type: categorical
+    metrics:
+      - name: discharges
+        label: Discharges
+        description: Count of inpatient discharge records after the staging inclusion rules.
+        type: simple
+        agg: sum
+        expr: discharges
+        config:
+          meta:
+            owner: "Red (BI owner)"
+            business_question: "How many inpatient stays did we serve, and is volume growing or shrinking?"
+      - name: estimated_cost
+        label: Estimated cost
+        description: Sum of DOH-derived estimated costs (input to cost KPIs; not a headline KPI).
+        type: simple
+        agg: sum
+        expr: estimated_cost
+      - name: los_days
+        label: Length-of-stay days
+        description: Sum of length of stay in days; missing LOS counts as 0 (input metric).
+        type: simple
+        agg: sum
+        expr: los_days_sum
+      - name: high_severity_discharges
+        label: High-severity discharges
+        description: Discharges with APR severity of illness 3 or 4 (input metric).
+        type: simple
+        agg: sum
+        expr: high_severity_discharges
+      - name: ed_origin_discharges
+        label: ED-origin discharges
+        description: Discharges whose admission came through the emergency department (input metric).
+        type: simple
+        agg: sum
+        expr: ed_origin_discharges
+
+  - name: fct_payer_mix
+    description: Statewide discharges by payer class and year, with the year total on each row.
+    semantic_model:
+      enabled: true
+    agg_time_dimension: discharge_period_start
+    columns:
+      - name: payer_year_id
+        entity:
+          type: primary
+          name: payer_year
+        data_tests: [unique, not_null]
+      - name: discharge_period_start
+        granularity: year
+        dimension:
+          type: time
+      - name: payer_class
+        dimension:
+          type: categorical
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_payer_class')
+                field: payer_class
+    metrics:
+      - name: payer_discharges
+        label: Discharges by payer
+        description: Discharges attributed to a payer class (input metric).
+        type: simple
+        agg: sum
+        expr: payer_discharges
+      - name: year_discharges_total
+        label: Discharges in year
+        description: >
+          All-payer discharges in the year. max() because every payer row
+          carries the same year total (input metric).
+        type: simple
+        agg: max
+        expr: year_discharges
+
+  - name: fct_facility_cost_index
+    description: Facility-year cost index rows with a period date.
+    semantic_model:
+      enabled: true
+    agg_time_dimension: discharge_period_start
+    columns:
+      - name: facility_year_id
+        entity:
+          type: primary
+          name: facility_year
+        data_tests: [unique, not_null]
+      - name: facility_id
+        entity:
+          type: foreign
+          name: facility
+      - name: discharge_period_start
+        granularity: year
+        dimension:
+          type: time
+      - name: status
+        dimension:
+          type: categorical
+    metrics:
+      - name: indexed_estimated_cost
+        label: Estimated cost, indexed facilities
+        description: Qualifying-DRG estimated cost of facilities with an index (input metric).
+        type: simple
+        agg: sum
+        expr: indexed_estimated_cost
+      - name: indexed_expected_cost
+        label: Expected benchmark cost, indexed facilities
+        description: Discharges x DRG median cost per discharge, summed (input metric).
+        type: simple
+        agg: sum
+        expr: indexed_expected_cost
+
+metrics:
+  - name: cost_per_discharge
+    label: Est. cost per discharge
+    description: Sum of estimated costs / discharges. Estimated cost, not payment.
+    type: ratio
+    numerator: estimated_cost
+    denominator: discharges
+    config:
+      meta:
+        owner: "Red (BI owner)"
+        business_question: "What does an average inpatient stay cost to deliver, and where is it rising?"
+
+  - name: cost_per_day
+    label: Est. cost per day
+    description: >
+      Sum of estimated costs / sum of length-of-stay days. Known gap: cost of
+      rows with missing LOS stays in the numerator (see test
+      assert_cost_per_day_numerator_matches_denominator).
+    type: ratio
+    numerator: estimated_cost
+    denominator: los_days
+    config:
+      meta:
+        owner: "Red (BI owner)"
+        business_question: "Is cost growth driven by daily intensity rather than longer stays?"
+
+  - name: alos
+    label: ALOS (days)
+    description: Average length of stay = LOS days / discharges; missing LOS counts as 0 days.
+    type: ratio
+    numerator: los_days
+    denominator: discharges
+    config:
+      meta:
+        owner: "Red (BI owner)"
+        business_question: "Are patients staying longer or shorter, overall and by service line?"
+
+  - name: high_severity_share
+    label: High-severity share
+    description: Discharges with APR severity 3 or 4 / all discharges.
+    type: ratio
+    numerator: high_severity_discharges
+    denominator: discharges
+    config:
+      meta:
+        owner: "Red (BI owner)"
+        business_question: "Is the case mix getting sicker, which would explain cost and LOS moves?"
+
+  - name: ed_origin_rate
+    label: ED-origin rate
+    description: Discharges admitted through the emergency department / all discharges.
+    type: ratio
+    numerator: ed_origin_discharges
+    denominator: discharges
+    config:
+      meta:
+        owner: "Red (BI owner)"
+        business_question: "How dependent is inpatient volume on the emergency department?"
+
+  - name: payer_mix_share
+    label: Payer mix share
+    description: >
+      Discharges for a payer class / all discharges in the year. Query by
+      payer_class and a year grain (metric_time__year); across several years
+      the denominator is one year's total, so the ratio is not valid there.
+    type: ratio
+    numerator: payer_discharges
+    denominator: year_discharges_total
+    config:
+      meta:
+        owner: "Red (BI owner)"
+        business_question: "How exposed is volume to each payer class (exposure, not revenue)?"
+
+  - name: cost_index
+    label: Case-mix adjusted cost index
+    description: >
+      Estimated cost / expected cost at the statewide median cost per
+      discharge for the same APR-DRG mix, over facilities with an index.
+      1.0 = at benchmark. Outlier signal, not a finding of inefficiency.
+    type: ratio
+    numerator: indexed_estimated_cost
+    denominator: indexed_expected_cost
+    config:
+      meta:
+        owner: "Red (BI owner)"
+        business_question: "Which facilities cost more than peers for the same mix of cases?"

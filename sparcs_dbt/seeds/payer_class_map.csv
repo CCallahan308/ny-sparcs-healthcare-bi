@@ -1,0 +1,12 @@
+payer_raw,payer_class
+Medicare,Medicare
+Medicaid,Medicaid
+Private Health Insurance,Private
+Blue Cross,Private
+Blue Cross/Blue Shield,Private
+Insurance Company,Private
+"Managed Care, Unspecified",Managed Care
+Self-Pay,Self-Pay
+Federal/State/Local/VA,Other Government
+CHAMPUS,Other Government
+Other Federal Program,Other Government

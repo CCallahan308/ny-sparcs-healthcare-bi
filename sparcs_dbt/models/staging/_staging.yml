@@ -1,0 +1,33 @@
+models:
+  - name: stg_discharges
+    description: >
+      One row per raw discharge record. Renames hospital_county to county,
+      trims code and label text, casts severity to integer and the ED flag to
+      boolean. No rows are filtered: exclusions happen downstream, explicitly.
+    columns:
+      - name: discharge_year
+        data_tests: [not_null]
+      - name: severity_code
+        description: APR severity of illness, 1-4 (0 in some years); NULL when not numeric.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [0, 1, 2, 3, 4]
+                quote: false
+      - name: los_days
+        description: Length of stay in days; "120 +" is capped to 120 by the loader (los_capped).
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 120
+      - name: total_costs
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+      - name: total_charges
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0

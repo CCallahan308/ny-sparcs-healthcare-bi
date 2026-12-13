@@ -1,0 +1,21 @@
+sources:
+  - name: sparcs
+    description: >
+      Raw SPARCS inpatient discharges, one row per source record, loaded by
+      src/ingest.py (header alias mapping across the 2009-2016 and 2017+
+      schema eras). On BigQuery the same table is loaded with bq load.
+    # DuckDB: the loader writes to the main schema of sparcs.duckdb.
+    # BigQuery: a separate raw dataset in the same project.
+    schema: "{{ 'main' if target.type == 'duckdb' else env_var('SPARCS_BQ_RAW_DATASET', 'sparcs_raw') }}"
+    tables:
+      - name: raw_discharges
+        identifier: stg_discharges
+        description: Canonical-column raw discharges, all staged years.
+        columns:
+          - name: source_year
+            description: Year of the source file the row came from.
+            data_tests: [not_null]
+          - name: discharge_year
+            data_tests: [not_null]
+          - name: source_file
+            data_tests: [not_null]

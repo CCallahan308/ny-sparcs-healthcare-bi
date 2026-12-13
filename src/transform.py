@@ -1,8 +1,12 @@
-"""Execute SQL staging and mart transformations into Parquet marts.
+"""Build marts with dbt and export them to Parquet for the app.
 
-SQL files hold the business transformations; this module only sequences,
-executes, and exports. Table-to-file mapping keeps COPY targets configurable
-without editing SQL.
+The dbt project (sparcs_dbt/) holds the business transformations and data
+tests. This module loads raw files, runs `dbt build`, and exports the mart
+tables to the Parquet files the app reads. Table-to-file mapping keeps
+COPY targets configurable without editing SQL.
+
+The legacy SQL in sql/ (execute_sql_dir, run_transformations) stays as the
+parity oracle for tests/test_dbt_parity.py until the migration is signed off.
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ from src.config import (
     ensure_data_dirs,
     get_logger,
 )
+from src.dbt_runner import DBT_NORMALIZED_RELATION, DBT_SCHEMA, run_dbt_build
 from src.ingest import discover_raw_files, ingest_file, reset_staging
 from src.quality import write_run_metadata
 
@@ -38,11 +43,18 @@ def execute_sql_dir(conn: duckdb.DuckDBPyConnection, directory: Path) -> None:
         conn.execute(sql_file.read_text(encoding="utf-8"))
 
 
-def export_marts(conn: duckdb.DuckDBPyConnection, marts_dir: Path) -> dict[str, int]:
-    """Write every mart table to Parquet; returns row counts per mart."""
+def export_marts(
+    conn: duckdb.DuckDBPyConnection, marts_dir: Path, schema: str | None = None
+) -> dict[str, int]:
+    """Write every mart table to Parquet; returns row counts per mart.
+
+    `schema` qualifies the mart tables (the dbt build schema); None reads the
+    unqualified legacy tables.
+    """
     marts_dir.mkdir(parents=True, exist_ok=True)
     row_counts: dict[str, int] = {}
-    for table, file_name in MART_EXPORTS.items():
+    for mart, file_name in MART_EXPORTS.items():
+        table = f"{schema}.{mart}" if schema else mart
         destination = marts_dir / file_name
         conn.execute(
             f"COPY {table} TO '{destination.as_posix()}' (FORMAT PARQUET, COMPRESSION ZSTD)"
@@ -53,14 +65,14 @@ def export_marts(conn: duckdb.DuckDBPyConnection, marts_dir: Path) -> dict[str, 
 
 
 def run_transformations(conn: duckdb.DuckDBPyConnection, marts_dir: Path) -> dict[str, int]:
-    """Normalize staging and build every mart table."""
+    """Legacy path: normalize staging and build every mart with sql/ files."""
     execute_sql_dir(conn, SQL_STAGING_DIR)
     execute_sql_dir(conn, SQL_MARTS_DIR)
     return export_marts(conn, marts_dir)
 
 
 def run_all(db_path: Path = DUCKDB_PATH, marts_dir: Path = MARTS_DIR) -> dict[str, int]:
-    """One-command pipeline: ingest raw files, transform, export marts."""
+    """One-command pipeline: ingest raw files, dbt build, export marts."""
     ensure_data_dirs()
     marts_dir.mkdir(parents=True, exist_ok=True)
     files = discover_raw_files()
@@ -71,8 +83,16 @@ def run_all(db_path: Path = DUCKDB_PATH, marts_dir: Path = MARTS_DIR) -> dict[st
         reset_staging(conn)
         for year, path in sorted(files.items()):
             ingest_file(conn, path, year)
-        row_counts = run_transformations(conn, marts_dir)
-        write_run_metadata(conn, marts_dir, row_counts, files)
+    finally:
+        conn.close()
+    # dbt opens the file itself; the loader's connection must be closed first.
+    run_dbt_build(db_path)
+    conn = duckdb.connect(str(db_path))
+    try:
+        row_counts = export_marts(conn, marts_dir, schema=DBT_SCHEMA)
+        write_run_metadata(
+            conn, marts_dir, row_counts, files, normalized_relation=DBT_NORMALIZED_RELATION
+        )
     finally:
         conn.close()
     return row_counts

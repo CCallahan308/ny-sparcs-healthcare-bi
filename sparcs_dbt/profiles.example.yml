@@ -1,0 +1,30 @@
+# Copy to profiles.yml (gitignored) or point DBT_PROFILES_DIR at this folder
+# after copying. Nothing secret lives here: DuckDB is a local file and the
+# BigQuery target uses your own gcloud login (method: oauth).
+#
+#   cp profiles.example.yml profiles.yml
+#   dbt debug --target dev
+sparcs_dbt:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      # Same file src/transform.py builds. Relative paths resolve from the
+      # directory you run dbt in; scripts/run_pipeline.py passes an absolute path.
+      path: "{{ env_var('SPARCS_DUCKDB_PATH', '../data/processed/sparcs.duckdb') }}"
+      schema: analytics
+      threads: 4
+
+    bq:
+      type: bigquery
+      method: oauth            # gcloud auth application-default login
+      project: "{{ env_var('SPARCS_BQ_PROJECT') }}"
+      dataset: "{{ env_var('SPARCS_BQ_DATASET', 'sparcs_analytics') }}"
+      location: "{{ env_var('SPARCS_BQ_LOCATION', 'US') }}"
+      threads: 4
+      priority: interactive
+      job_execution_timeout_seconds: 600
+      job_retries: 1
+      # Cost guard: any single query scanning more than 10 GB fails instead
+      # of running. The sandbox's free tier is the real ceiling.
+      maximum_bytes_billed: 10000000000
