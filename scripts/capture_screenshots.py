@@ -165,7 +165,10 @@ def main() -> int:
             for file_stem, label in PAGE_LABELS:
                 # Direct URL loads give every page a fresh render; client-side
                 # sidebar navigation left below-fold charts unpainted.
-                page.goto(f"{BASE_URL}/{label.replace(' ', '_')}", wait_until="networkidle")
+                # Home is the app root; /Home is not a page and shows a
+                # "Page not found" dialog.
+                path = "" if label == "Home" else label.replace(" ", "_")
+                page.goto(f"{BASE_URL}/{path}", wait_until="networkidle")
                 page.set_viewport_size({"width": 1400, "height": 3800})
                 # Hide deploy/menu chrome so captures show only app content.
                 page.add_style_tag(
