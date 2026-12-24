@@ -27,3 +27,6 @@ Thumbs.db
 
 # Streamlit local secrets
 .streamlit/secrets.toml
+
+# CodeGraph local index (rebuilt per machine with `codegraph init`)
+.codegraph/
